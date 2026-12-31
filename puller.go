@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"syscall"
 	"time"
 )
 
@@ -63,7 +64,15 @@ func NewPuller(opts ...option) (*Puller, error) {
 
 func (p *Puller) RunPeriodically(ctx context.Context) error {
 	p.Log.Printf("puller : Start water levels puller with interval: %s", p.Interval)
-	for range time.NewTicker(p.Interval).C {
+	ticker := time.NewTicker(p.Interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+
 		p.Log.Println("puller : Pull latest water levels")
 		stationReadings, err := p.Client.GetLatestWaterLevels(ctx)
 		if err != nil {
@@ -77,7 +86,6 @@ func (p *Puller) RunPeriodically(ctx context.Context) error {
 		}
 		p.Log.Printf("puller : Saved latest water levels, resuming in %s", p.Interval.String())
 	}
-	return nil
 }
 
 // RunPuller holds all required machinery to run the water levels data puller.
@@ -104,10 +112,10 @@ func RunPuller() {
 		panic(err)
 	}
 
-	ctx, shutdown := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, shutdown := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer shutdown()
 
-	if err := p.RunPeriodically(ctx); err != nil {
+	if err := p.RunPeriodically(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		log.Println(err)
 		os.Exit(1)
 	}

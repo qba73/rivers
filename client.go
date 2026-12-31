@@ -310,7 +310,11 @@ func (c *Client) sendRequestWithBackoff(req *http.Request) (*http.Response, erro
 			backoff = cap
 		}
 		jitter := rand.Int63n(int64(backoff * 3))
-		time.Sleep(base + time.Duration(jitter))
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(base + time.Duration(jitter)):
+		}
 		res, err = c.HTTPClient.Do(req)
 	}
 	return res, err
